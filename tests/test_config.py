@@ -32,6 +32,25 @@ class TestConfig:
         assert data["key1"] == "value1"
         assert data["key2"] == "value2"
 
+    def test_load_rejects_oversized_file(self, tmp_path, monkeypatch):
+        """Regression test for #738 — Config.load must reject oversized files."""
+        from src.common import config as config_module
+        # Temporarily lower the limit so the test runs fast
+        monkeypatch.setattr(config_module, "MAX_CONFIG_SIZE_BYTES", 100)
+        config_file = tmp_path / "oversized.json"
+        config_file.write_bytes(b" " * 101)
+        with pytest.raises(ValueError, match="Config file too large"):
+            Config(str(config_file))
+
+    def test_load_accepts_file_under_limit(self, tmp_path, monkeypatch):
+        """A file under the limit should load normally."""
+        from src.common import config as config_module
+        monkeypatch.setattr(config_module, "MAX_CONFIG_SIZE_BYTES", 100)
+        config_file = tmp_path / "valid.json"
+        config_file.write_text('{"app": "test"}')
+        config = Config(str(config_file))
+        assert config.get("app") == "test"
+
 # 2019-02-01T18:58:35 update
 
 # 2019-07-31T13:45:15 update

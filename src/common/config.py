@@ -4,6 +4,10 @@ import os
 import json
 from typing import Any, Dict, Optional
 
+# Maximum allowed config file size (10 MB) to prevent excessive memory
+# use during startup when an operator points Config at a very large file.
+MAX_CONFIG_SIZE_BYTES = 10 * 1024 * 1024
+
 
 class Config:
     def __init__(self, config_path: Optional[str] = None):
@@ -13,6 +17,11 @@ class Config:
         self._load_env_overrides()
 
     def load(self, path: str) -> None:
+        size = os.path.getsize(path)
+        if size > MAX_CONFIG_SIZE_BYTES:
+            raise ValueError(
+                f"Config file too large: {size} bytes (max {MAX_CONFIG_SIZE_BYTES} bytes)"
+            )
         with open(path) as f:
             self._data = json.load(f)
 
