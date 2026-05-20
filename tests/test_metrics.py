@@ -31,6 +31,29 @@ class TestMetricsCollector:
         duration = self.metrics.stop_timer("operation")
         assert duration > 0.005
 
+    def test_snapshot_isolation(self):
+        """Regression test for #786 — snapshot must be independent of collector internals."""
+        self.metrics.increment("requests.total", 5)
+        self.metrics.gauge("memory.usage", 85.5)
+        self.metrics.observe("response.time", 0.5)
+
+        snapshot = self.metrics.snapshot()
+
+        # Mutate the returned snapshot (simulates an exporter altering the dict)
+        snapshot["counters"]["requests.total"] = 999
+        snapshot["gauges"]["memory.usage"] = 0.0
+        snapshot["histograms"]["response.time"]["count"] = 999
+        snapshot["histograms"]["response.time"]["sum"] = 999.0
+        snapshot["histograms"]["response.time"]["avg"] = 999.0
+
+        # Verify collector internals are completely unaffected
+        new_snapshot = self.metrics.snapshot()
+        assert new_snapshot["counters"]["requests.total"] == 5
+        assert new_snapshot["gauges"]["memory.usage"] == 85.5
+        assert new_snapshot["histograms"]["response.time"]["count"] == 1
+        assert new_snapshot["histograms"]["response.time"]["sum"] == 0.5
+        assert new_snapshot["histograms"]["response.time"]["avg"] == 0.5
+
 # 2019-07-16T09:29:21 update
 
 # 2019-09-09T13:35:42 update
