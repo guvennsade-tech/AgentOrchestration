@@ -2,9 +2,13 @@
 
 import copy
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Dict, List
 from threading import RLock
+
+# Maximum number of values retained per histogram to prevent
+# unbounded memory growth during high-frequency trace aggregation.
+MAX_HISTOGRAM_ENTRIES = 10_000
 
 
 class MetricsCollector:
@@ -12,7 +16,9 @@ class MetricsCollector:
         self._lock = RLock()
         self._counters: Dict[str, int] = defaultdict(int)
         self._gauges: Dict[str, float] = {}
-        self._histograms: Dict[str, List[float]] = defaultdict(list)
+        self._histograms: Dict[str, deque] = defaultdict(
+            lambda: deque(maxlen=MAX_HISTOGRAM_ENTRIES)
+        )
         self._timers: Dict[str, float] = {}
 
     def increment(self, metric: str, value: int = 1) -> None:

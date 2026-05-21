@@ -64,6 +64,31 @@ class TestMetricsCollector:
         duration = self.metrics.stop_timer("operation")
         assert duration > 0.005
 
+    def test_histogram_enforces_memory_limit(self):
+        """Regression test for #1563 — histogram must not grow unbounded."""
+        from src.common.metrics import MAX_HISTOGRAM_ENTRIES
+        # Add more values than the limit allows
+        for i in range(MAX_HISTOGRAM_ENTRIES + 1000):
+            self.metrics.observe("cpu.usage", float(i))
+        snapshot = self.metrics.snapshot()
+        # Only the most recent MAX_HISTOGRAM_ENTRIES should be retained
+        assert snapshot["histograms"]["cpu.usage"]["count"] == MAX_HISTOGRAM_ENTRIES
+        # The oldest values (0..999) should have been evicted, so sum
+        # reflects only the retained tail.
+        expected_sum = sum(float(i) for i in range(1000, MAX_HISTOGRAM_ENTRIES + 1000))
+        assert snapshot["histograms"]["cpu.usage"]["sum"] == expected_sum
+
+    def test_histogram_limit_retains_latest_values(self):
+        """When the limit is exceeded, newest observations must survive."""
+        from src.common.metrics import MAX_HISTOGRAM_ENTRIES
+        for i in range(MAX_HISTOGRAM_ENTRIES + 5):
+            self.metrics.observe("latency", float(i))
+        snapshot = self.metrics.snapshot()
+        # Average of last MAX_HISTOGRAM_ENTRIES values (5..MAX+4)
+        avg = snapshot["histograms"]["latency"]["avg"]
+        expected_avg = sum(float(i) for i in range(5, MAX_HISTOGRAM_ENTRIES + 5)) / MAX_HISTOGRAM_ENTRIES
+        assert avg == expected_avg
+
 # 2019-07-16T09:29:21 update
 
 # 2019-09-09T13:35:42 update
