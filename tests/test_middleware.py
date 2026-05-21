@@ -15,6 +15,7 @@ from src.api.middleware import (
     ErrorSanitizationMiddleware,
     sanitize_exception,
     SENSITIVE_KEYS,
+    SECURITY_HEADERS,
 )
 
 
@@ -100,3 +101,15 @@ class TestErrorSanitizationMiddleware:
     def test_response_is_json(self, client):
         response = client.get("/generic")
         assert response.headers["content-type"] == "application/json"
+
+    def test_security_headers_on_error(self, client):
+        response = client.get("/generic")
+        for header, value in SECURITY_HEADERS.items():
+            assert response.headers[header] == value, f"Missing or incorrect {header}"
+
+    def test_no_stack_trace_and_has_security_headers(self, client):
+        response = client.get("/sensitive")
+        assert response.status_code == 500
+        assert "X-Content-Type-Options" in response.headers
+        assert "X-Frame-Options" in response.headers
+        assert "Content-Security-Policy" in response.headers

@@ -13,6 +13,13 @@ logger = logging.getLogger(__name__)
 # Sensitive keys that must never leak into responses or logs
 SENSITIVE_KEYS = {"password", "token", "secret", "api_key", "auth", "credential", "key"}
 
+# Security headers applied to all error responses to reduce XSS/clickjacking surface
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+}
+
 
 def _sanitize_value(key: str, value) -> str:
     """Mask values for keys that look sensitive."""
@@ -97,6 +104,7 @@ class ErrorSanitizationMiddleware(BaseHTTPMiddleware):
             return JSONResponse(
                 status_code=500,
                 content=sanitized,
+                headers=SECURITY_HEADERS,
             )
 
 
