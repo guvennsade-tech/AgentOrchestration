@@ -61,6 +61,20 @@ class AgentRegistry:
         self._agents[agent_id]["updated_at"] = time.time()
         return True
 
+    def record_failure(self, agent_id: str, reason: str) -> bool:
+        """Persist a durable failure reason before emitting side effects."""
+        if agent_id not in self._agents:
+            return False
+        self._agents[agent_id]["failure_reason"] = reason
+        self._agents[agent_id]["metrics"]["errors"] += 1
+        self._agents[agent_id]["updated_at"] = time.time()
+        return True
+
+    def get_failure_reason(self, agent_id: str) -> Optional[str]:
+        """Return the last recorded failure reason, if any."""
+        agent = self._agents.get(agent_id)
+        return agent.get("failure_reason") if agent else None
+
     def delete(self, agent_id: str) -> bool:
         if agent_id not in self._agents:
             return False

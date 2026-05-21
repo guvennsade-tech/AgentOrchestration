@@ -68,7 +68,10 @@ class OrchestrationEngine:
             logger.info(f"Task {task_id} completed successfully")
 
         except Exception as e:
-            logger.error(f"Task {task_id} failed: {e}")
+            failure_reason = f"Task {task_id} failed: {e}"
+            logger.error(failure_reason)
+            self.registry.update_status(agent_id, AgentStatus.FAILED)
+            self.registry.record_failure(agent_id, failure_reason)
             for hook in self._hooks["on_error"]:
                 await hook(task, e)
 
