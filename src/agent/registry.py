@@ -16,13 +16,42 @@ class AgentStatus(Enum):
     TERMINATED = "terminated"
 
 
+class ProtocolVersionError(Exception):
+    """Raised when an agent uses an incompatible protocol version."""
+    pass
+
+
 class AgentRegistry:
+    # Registry-wide supported protocol version.
+    # Agents must use the same major version to be compatible.
+    SUPPORTED_PROTOCOL_VERSION = "2.0.0"
+
     def __init__(self, storage_backend: str = "memory"):
         self.storage_backend = storage_backend
         self._agents: Dict[str, Dict[str, Any]] = {}
         self._index: Dict[str, List[str]] = {}
 
-    def register(self, name: str, agent_type: str, config: Optional[Dict] = None) -> str:
+    def _is_protocol_compatible(self, protocol_version: str) -> bool:
+        """Check major-version compatibility (simple semver rule)."""
+        try:
+            supported_major = int(self.SUPPORTED_PROTOCOL_VERSION.split(".")[0])
+            agent_major = int(protocol_version.split(".")[0])
+            return agent_major == supported_major
+        except (ValueError, IndexError):
+            return False
+
+    def register(
+        self,
+        name: str,
+        agent_type: str,
+        config: Optional[Dict] = None,
+        protocol_version: str = SUPPORTED_PROTOCOL_VERSION,
+    ) -> str:
+        if not self._is_protocol_compatible(protocol_version):
+            raise ProtocolVersionError(
+                f"Incompatible protocol version {protocol_version}. "
+                f"Registry supports {self.SUPPORTED_PROTOCOL_VERSION}."
+            )
         agent_id = str(uuid.uuid4())
         timestamp = time.time()
         self._agents[agent_id] = {
@@ -34,6 +63,7 @@ class AgentRegistry:
             "created_at": timestamp,
             "updated_at": timestamp,
             "version": "1.0.0",
+            "protocol_version": protocol_version,
             "metrics": {"tasks_completed": 0, "errors": 0, "uptime": 0},
         }
         group = agent_type.split(".")[0]
@@ -43,7 +73,28 @@ class AgentRegistry:
         return agent_id
 
     def get(self, agent_id: str) -> Optional[Dict[str, Any]]:
-        return self._agents.get(agent_id)
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            return None
+        # Resolution-time guard: reject incompatible protocol versions
+        pv = agent.get("protocol_version", self.SUPPORTED_PROTOCOL_VERSION)
+        if not self._is_protocol_compatible(pv):
+            raise ProtocolVersionError(
+                f"Agent {agent_id} uses incompatible protocol {pv}."
+            )
+        return agent
+
+    def invalidate_incompatible(self) -> int:
+        """Remove all agents with incompatible protocol versions."""
+        to_remove = [
+            aid for aid, agent in self._agents.items()
+            if not self._is_protocol_compatible(
+                agent.get("protocol_version", self.SUPPORTED_PROTOCOL_VERSION)
+            )
+        ]
+        for aid in to_remove:
+            self.delete(aid)
+        return len(to_remove)
 
     def list(self, status: Optional[AgentStatus] = None, group: Optional[str] = None) -> List[Dict[str, Any]]:
         agents = self._agents.values()
