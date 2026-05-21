@@ -54,6 +54,16 @@ class TestMetricsCollector:
         assert new_snapshot["histograms"]["response.time"]["sum"] == 0.5
         assert new_snapshot["histograms"]["response.time"]["avg"] == 0.5
 
+    def test_stop_timer_no_lock_reentry(self):
+        """Regression test for #1675 — stop_timer must not deadlock on RLock."""
+        self.metrics.start_timer("operation")
+        import time
+        time.sleep(0.01)
+        # stop_timer acquires lock, then observe() tries to acquire the same lock
+        # With plain Lock this would deadlock; RLock allows re-entry in same thread
+        duration = self.metrics.stop_timer("operation")
+        assert duration > 0.005
+
 # 2019-07-16T09:29:21 update
 
 # 2019-09-09T13:35:42 update
