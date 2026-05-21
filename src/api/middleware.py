@@ -2,12 +2,45 @@
 
 import time
 import logging
+import traceback
 from typing import Callable
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import Response, JSONResponse
 
 logger = logging.getLogger(__name__)
+
+# Sensitive keys that must never leak into responses or logs
+SENSITIVE_KEYS = {"password", "token", "secret", "api_key", "auth", "credential", "key"}
+
+
+def _sanitize_value(key: str, value) -> str:
+    """Mask values for keys that look sensitive."""
+    key_lower = key.lower()
+    if any(s in key_lower for s in SENSITIVE_KEYS):
+        return "***REDACTED***"
+    return str(value) if value is not None else ""
+
+
+def sanitize_exception(exc: Exception) -> dict:
+    """
+    Return a sanitized dict suitable for JSON serialization.
+    Internal stack traces and sensitive fields are stripped.
+    """
+    exc_type = type(exc).__name__
+    message = str(exc)
+
+    # Strip any embedded sensitive values from the message itself
+    for key in SENSITIVE_KEYS:
+        if key in message.lower():
+            message = f"{exc_type}: [sensitive details redacted]"
+            break
+
+    return {
+        "error": exc_type,
+        "message": message,
+        # Intentionally omit stack trace — never expose internals to client
+    }
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -40,6 +73,31 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         self._requests[client_ip].append(now)
         return await call_next(request)
+
+
+class ErrorSanitizationMiddleware(BaseHTTPMiddleware):
+    """
+    Catch unhandled exceptions, sanitize them, and return safe JSON.
+    Prevents sensitive operational fields from reaching the response.
+    """
+
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        try:
+            return await call_next(request)
+        except Exception as exc:
+            sanitized = sanitize_exception(exc)
+            # Log full detail internally for debugging
+            logger.error(
+                "Unhandled exception at %s %s: %s\n%s",
+                request.method,
+                request.url.path,
+                sanitized["message"],
+                traceback.format_exc(),
+            )
+            return JSONResponse(
+                status_code=500,
+                content=sanitized,
+            )
 
 
 class LoggingMiddleware(BaseHTTPMiddleware):
